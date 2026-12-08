@@ -107,12 +107,24 @@ td input{width:96px;min-height:36px;padding:4px 8px;border:1px solid transparent
 input.ov{font-weight:700;text-decoration:underline dotted}
 td input:hover,td input:focus{border-color:var(--line);background:var(--bg)}
 tr.cur td{background:color-mix(in srgb,var(--co2) 7%,transparent)}
+.wcards{display:none}
+@media(max-width:640px){.tablewrap{display:none}.wcards{display:grid;gap:10px}}
+.wc{border:1px solid var(--line);border-radius:10px;padding:12px}
+.wc.cur{border-color:var(--co2);border-width:2px}
+.wc .h{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}
+.wc .h b{font-family:"Space Grotesk",sans-serif;font-size:18px}
+.wc .h .num{font-size:20px;font-weight:600;white-space:nowrap}
+.wc .dd{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin:8px 0;font-size:13px;text-align:center}
+.wc .dd span{display:block;color:var(--mut);font-size:12px}
+.wc .dd input{width:100%;min-height:36px;padding:4px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);text-align:center;font-size:13px}
+.wc .ft{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 12px;font-size:13px;color:var(--mut)}
+.wc .ft b{color:var(--ink);font-weight:600;white-space:nowrap}
 .badge{display:inline-block;padding:0 8px;border-radius:99px;background:var(--co);color:#fff;font-size:12px;margin-left:6px}
 </style>
 <section class="band" style="padding-top:0"><div class="wrap">
   <h2 style="font-size:24px;margin:0 0 8px">Weekly record</h2>
   <p style="color:var(--mut);font-size:14px;margin:0 0 12px">Edit any day directly. Blank days count as no trading. Newest week first.</p>
-  <div class="scroll"><table><thead><tr><th>Week of</th><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Week</th><th>Target</th><th>Vs target</th><th>Contracts</th><th>Margin</th><th>End balance</th></tr></thead><tbody id="rows"></tbody></table></div>
+  <div class="wcards" id="wcards"></div><div class="scroll tablewrap"><table><thead><tr><th>Week of</th><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Week</th><th>Target</th><th>Vs target</th><th>Contracts</th><th>Margin</th><th>End balance</th></tr></thead><tbody id="rows"></tbody></table></div>
 </div></section>
 
 <style>
@@ -146,7 +158,7 @@ dialog::backdrop{background:rgba(5,10,30,.55)}
     <label>Most ES lots open at once<input type="number" id="sEl" step="1" min="1" required></label>
     <p class="full" style="margin:0;font-size:13px;color:var(--mut)">Margin assumes a full ladder of 40 MES per contract (1 + 3 + 9 + 27) and ES lots of one ES per contract. Use your broker's day-trading margins.</p>
   </div>
-  <div class="btns"><button type="button" id="sCancel">Cancel</button><button class="pri" type="submit">Save plan</button></div>
+  <div class="btns"><button type="button" id="sClear" style="margin-right:auto">Clear all typed days</button><button type="button" id="sCancel">Cancel</button><button class="pri" type="submit">Save plan</button></div>
 </form></dialog>
 
 <dialog id="dImp"><div class="dlg">
@@ -250,6 +262,12 @@ function render(){
     const vs=r.tot-r.tg, isCur=i===0, prevBase=W[W.length-1-i-1]?W[W.length-1-i-1].base:null;
     const step=prevBase!=null&&r.base!==prevBase?`<span class="badge">${r.base>prevBase?'up':'down'}</span>`:'';
     return `<tr class="${isCur?'cur':''}"><td>${short(r.w)}</td>${r.days.map(d=>`<td>${d.on?`<input data-k="${d.k}" class="${d.ov?'ov':''}" title="${d.ov?'Your entry, replacing the POSLEDGER total. Clear it to go back.':''}" type="number" step="0.01" inputmode="decimal" aria-label="${d.k}" value="${d.v==null?'':d.v}">`:''}</td>`).join('')}<td class="num ${r.tot>=0?'up':'dn'}">${r.any?money(r.tot,true):''}</td><td>${money(r.tg)}</td><td class="${vs>=0?'up':'dn'}">${r.any||isCur?money(vs,true):''}</td><td>${r.base}${step}${esOn(r.startBal)&&!(W[W.length-1-i-1]&&esOn(W[W.length-1-i-1].startBal))?'<span class="badge">ES on</span>':''}</td><td>${money(margin(r.base,r.startBal).t)}</td><td class="num">${money(r.endBal)}</td></tr>`}).join('');
+  // phone cards for the weekly record
+  const nm2=['Mon','Tue','Wed','Thu','Fri'];
+  $('wcards').innerHTML=W.slice().reverse().map((r,i)=>{const vs=r.tot-r.tg,isCur=i===0;
+    return `<div class="wc ${isCur?'cur':''}"><div class="h"><b>Week of ${short(r.w)}</b><span class="num ${r.tot>=0?'up':'dn'}">${r.any?money(r.tot,true):'$0'}</span></div>
+    <div class="dd">${r.days.map((d,j)=>`<label><span>${nm2[j]}</span><b class="${d.v==null?'':d.v>=0?'up':'dn'}" style="display:block;font-weight:600;white-space:nowrap${d.ov?';text-decoration:underline dotted':''}">${!d.on?'n/a':d.v==null?'0':(d.v<0?'-':'')+Math.abs(Math.round(d.v)).toLocaleString('en-US')}</b></label>`).join('')}</div>
+    <div class="ft"><div>Target <b>${money(r.tg)}</b></div><div>Vs target <b class="${vs>=0?'up':'dn'}">${r.any||isCur?money(vs,true):'n/a'}</b></div><div>Contracts <b>${r.base}</b></div><div>Margin <b>${money(margin(r.base,r.startBal).t)}</b></div><div style="grid-column:1/-1">End balance <b>${money(r.endBal)}</b></div></div></div>`}).join('');
   // milestones
   const reached=b=>{const r=W.find(x=>x.base>=b);return r?r.w:null};
   let mh='';for(let b=1;b<=Math.min(S.max,nowBase+4);b++){
@@ -301,7 +319,7 @@ function loadFeed(){
   if(db)return;
   const sc=document.createElement('script');sc.src='tracker_data.js?t='+Date.now();
   sc.onload=()=>{sc.remove();const t=window.TRACKER_DATA;if(!t||!t.days)return;const n=new Map(Object.entries(t.days).filter(([k,v])=>/^\d{4}-\d\d-\d\d$/.test(k)&&typeof v==='number'));
-    const changed=JSON.stringify([...n])!==JSON.stringify([...F]);F=n;feedAt=String(t.updated||'');feedNote();if(changed)render()};
+    const changed=JSON.stringify([...n])!==JSON.stringify([...F]);F=n;$('bImport').style.display='none';feedAt=String(t.updated||'');feedNote();if(changed)render()};
   sc.onerror=()=>{sc.remove();feedNote()};
   document.body.appendChild(sc);
 }
@@ -364,6 +382,14 @@ const hint=()=>{const m=$('sMode').value,cap=+$('sCap').value,t=+$('sTgt').value
 $('sMode').addEventListener('change',lab);
 $('bSet').addEventListener('click',openSet);
 $('sCancel').addEventListener('click',()=>$('dSet').close());
+$('sClear').addEventListener('click',async()=>{
+  const n=D.size;if(!n){$('sClear').textContent='No typed days';return}
+  if($('sClear').dataset.sure!=='1'){$('sClear').dataset.sure='1';$('sClear').textContent='Click again to clear '+n+' typed day'+(n>1?'s':'');return}
+  $('sClear').dataset.sure='';$('sClear').textContent='Clear all typed days';
+  const ks=[...D.keys()];D=new Map();render();lsSave();
+  if(db){for(const k of ks){try{await db.doc('days/'+k).delete()}catch(e){}}}
+  note('Cleared '+n+' typed day'+(n>1?'s':'')+'; days now follow POSLEDGER.csv.');
+});
 $('fSet').addEventListener('submit',async e=>{e.preventDefault();
   S={start:$('sStart').value,bal:+$('sBal').value,cap:+$('sCap').value,max:Math.max(1,+$('sMax').value|0),mode:$('sMode').value,tgt:+$('sTgt').value,buf:+$('sBuf').value,mm:+$('sMm').value,em:+$('sEm').value,esFrom:+$('sEs').value,el:Math.max(1,+$('sEl').value|0)};
   $('dSet').close();render();lsSave();
@@ -419,7 +445,7 @@ const timer=setTimeout(()=>{if(!loaded.s||!loaded.d)note('Still loading your sav
 function startLocal(){
   if(/\.github\.io$/.test(location.hostname)){startPub();return}
   if(location.protocol.startsWith('http')){
-    srvPull(true).then(()=>{srv=true;setInterval(()=>srvPull(false).catch(()=>note('Lost contact with the VPS; showing the last data. Retrying every minute.')),60000)})
+    srvPull(true).then(()=>{srv=true;$('bImport').style.display='none';setInterval(()=>srvPull(false).catch(()=>note('Lost contact with the VPS; showing the last data. Retrying every minute.')),60000)})
       .catch(()=>{lsLoad();render();feedNote();loadFeed();setInterval(loadFeed,60000)});
   } else {lsLoad();render();feedNote();loadFeed();setInterval(loadFeed,60000)}
 }
