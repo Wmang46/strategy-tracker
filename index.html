@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Strategy Growth Tracker</title>
+<meta name="claude:search" content="A trading account growth tracker. Enter each trading day's profit or loss, or import a position ledger CSV, and the page totals each week against its target, tracks when the number of contracts should increase, and projects the next increase date against the ideal plan. A ledger with a balance chart of plan versus actual.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a precise trading ledger; calm, exact, numbers first.
+   IDEA: an engineering datasheet for an account's growth plan.
+   PICTURE: the balance chart, plan line vs actual, contract steps marked.
+   COLOUR and TYPE: cobalt strip, white panels, black ink, red/green only for money; Space Grotesk + Inter.
+   LAYOUT: title strip, key figures + chart, this week's entry, then the full weekly record. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0d14,#e8ecf7);--mut:light-dark(#5a6275,#98a2b8);--zone:light-dark(#eef2ff,#121831);--line:light-dark(#d5dcef,#26304f);--co:#1240e0;--co2:light-dark(#1240e0,#7d9bff);--up:light-dark(#0f7a3d,#4ade80);--dn:light-dark(#c4261d,#ff6b5e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.num{font-family:"Space Grotesk",Inter,sans-serif}
+.band{padding:clamp(20px,3vw,40px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+button,input,select{font:inherit;font-size:16px}
+button{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--zone);color:var(--ink);cursor:pointer}
+button.pri{background:var(--co);color:#fff;border-color:var(--co)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--co2);outline-offset:2px}
+.up{color:var(--up)}.dn{color:var(--dn)}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.strip{background:var(--co);color:#fff}
+.strip .wrap{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}
+.strip h1{margin:0;font-size:clamp(28px,4vw,40px);line-height:1.05;font-weight:600;text-wrap:balance}
+.strip p{margin:4px 0 0;opacity:.85;font-size:15px}
+.strip .acts{display:flex;gap:8px;flex-wrap:wrap}
+.strip button{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.35);color:#fff}
+#note{display:none;margin:12px 0 0;padding:10px 14px;border-radius:8px;background:rgba(255,255,255,.16);font-size:14px}
+</style>
+<header class="band strip"><div class="wrap">
+  <div><h1>Strategy growth tracker</h1><p id="sub">Plan vs reality, week by week, with the next contract increase.</p></div>
+  <div class="acts"><button id="bImport" type="button">Import POSLEDGER.csv</button><button id="bSet" type="button">Plan settings</button><button id="bCopy" type="button">Copy record as CSV</button></div>
+</div><div class="wrap"><p id="note" role="status"></p></div></header>
+
+<style>
+.top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:24px;align-items:stretch}
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden;align-content:start}
+.k{background:var(--bg);padding:14px 16px}
+.k .l{font-size:13px;color:var(--mut)}
+.k .v{font-size:clamp(22px,2.6vw,30px);font-weight:600;line-height:1.15;white-space:nowrap}
+.k .s{font-size:13px;color:var(--mut)}
+.k.wide{grid-column:1/-1;background:var(--zone)}
+.chartbox{border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column}
+.chartbox .lg{display:flex;flex-wrap:wrap;gap:16px;font-size:13px;color:var(--mut)}
+.lg i{display:inline-block;width:18px;height:0;border-top:2px solid;vertical-align:middle;margin-right:6px}
+.fig{position:relative;min-height:300px;flex:1}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.empty{padding:24px;border:1px dashed var(--line);border-radius:10px;color:var(--mut)}
+@media(max-width:860px){.top{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band"><div class="wrap">
+  <div id="empty" class="empty" hidden>No plan yet. Open <b>Plan settings</b> to set the start date and starting balance, then enter each day's result or import POSLEDGER.csv.</div>
+  <div class="top" id="topArea">
+    <div class="kpis" id="kpis"></div>
+    <div class="chartbox">
+      <div class="lg"><span><i style="border-color:var(--mut);border-top-style:dashed"></i>Plan</span><span><i style="border-color:var(--co2)"></i>Actual</span><span><i style="border-color:var(--co2);border-top-style:dotted"></i>Projection</span><span>Steps: contract increases on the plan</span></div>
+      <div class="fig"><svg id="chart" role="img" aria-label="Account balance, plan versus actual"></svg></div>
+    </div>
+  </div>
+</div></section>
+
+<style>
+.ms{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+.m{border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px;color:var(--mut)}
+.m b{display:block;font-family:"Space Grotesk",sans-serif;font-size:20px;color:var(--ink)}
+.m.done{background:var(--zone)}.m.now{border-color:var(--co2);border-width:2px}
+</style>
+<section class="band" id="msBand" style="padding-top:0"><div class="wrap">
+  <h2 style="font-size:24px;margin:0 0 4px">Contract levels</h2>
+  <p style="color:var(--mut);font-size:14px;margin:0 0 12px">Each level's balance, weekly target and margin, with the plan's date and when you actually reached it.</p>
+  <div class="ms" id="ms"></div>
+</div></section>
+
+<style>
+.wk h2{font-size:24px;margin:0 0 4px;line-height:1.15}
+.wk .meta{color:var(--mut);font-size:14px;margin:0 0 12px}
+.days{display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) minmax(0,1.2fr);gap:10px}
+.day{border:1px solid var(--line);border-radius:10px;padding:10px}
+.day label{display:block;font-size:13px;color:var(--mut)}
+.day input{width:100%;min-height:44px;margin-top:4px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);text-align:right}
+.day.tot{background:var(--zone)}.day.tot .num{font-size:24px;font-weight:600;white-space:nowrap}
+@media(max-width:720px){.days{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<section class="band wk" style="padding-top:0"><div class="wrap">
+  <h2 id="wkTitle">This week</h2><p class="meta" id="wkMeta"></p>
+  <div class="days" id="wkDays"></div>
+</div></section>
+
+<style>
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{font-weight:600;color:var(--mut);font-size:13px;background:var(--zone)}
+th:first-child,td:first-child{text-align:left}
+td input{width:96px;min-height:36px;padding:4px 8px;border:1px solid transparent;border-radius:6px;background:transparent;color:inherit;text-align:right;font-size:14px}
+input.ov{font-weight:700;text-decoration:underline dotted}
+td input:hover,td input:focus{border-color:var(--line);background:var(--bg)}
+tr.cur td{background:color-mix(in srgb,var(--co2) 7%,transparent)}
+.badge{display:inline-block;padding:0 8px;border-radius:99px;background:var(--co);color:#fff;font-size:12px;margin-left:6px}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2 style="font-size:24px;margin:0 0 8px">Weekly record</h2>
+  <p style="color:var(--mut);font-size:14px;margin:0 0 12px">Edit any day directly. Blank days count as no trading. Newest week first.</p>
+  <div class="scroll"><table><thead><tr><th>Week of</th><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Week</th><th>Target</th><th>Vs target</th><th>Contracts</th><th>Margin</th><th>End balance</th></tr></thead><tbody id="rows"></tbody></table></div>
+</div></section>
+
+<style>
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);padding:0;width:min(560px,94vw)}
+dialog::backdrop{background:rgba(5,10,30,.55)}
+.dlg{padding:20px}
+.dlg h3{margin:0 0 4px;font-family:"Space Grotesk",sans-serif;font-size:22px}
+.dlg p.h{color:var(--mut);font-size:14px;margin:0 0 14px}
+.fg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.fg label{font-size:13px;color:var(--mut)}
+.fg input,.fg select{width:100%;min-height:44px;margin-top:4px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.fg .full{grid-column:1/-1}
+.btns{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+@media(max-width:520px){.fg{grid-template-columns:minmax(0,1fr)}}
+</style>
+<dialog id="dSet"><form class="dlg" id="fSet">
+  <h3>Plan settings</h3>
+  <p class="h">Contracts = account balance ÷ capital per contract, rounded down. Increases happen only at the start of a week; decreases only when the balance falls below the current level by the buffer.</p>
+  <div class="fg">
+    <label>Start date<input type="date" id="sStart" required></label>
+    <label>Starting balance ($)<input type="number" id="sBal" step="100" min="0" required></label>
+    <label>Capital per contract ($)<input type="number" id="sCap" step="500" min="1000" required></label>
+    <label>Most contracts<input type="number" id="sMax" step="1" min="1" required></label>
+    <label>Weekly target is<select id="sMode"><option value="time">Weeks to reach 2 contracts</option><option value="base">$ per contract per week</option><option value="pct">% of balance per week</option></select></label>
+    <label id="lTgt">Target amount<input type="number" id="sTgt" step="any" min="0" required></label>
+    <p class="full" id="tHint" style="margin:0;font-size:13px;color:var(--mut)"></p>
+    <label>Step-down buffer (%)<input type="number" id="sBuf" step="1" min="0" max="50" required></label>
+    <label>MES day margin per contract ($)<input type="number" id="sMm" step="5" min="0" required></label>
+    <label>ES day margin per contract ($)<input type="number" id="sEm" step="50" min="0" required></label>
+    <label>Start ES hedge at balance ($, 0 = never)<input type="number" id="sEs" step="1000" min="0" required></label>
+    <label>Most ES lots open at once<input type="number" id="sEl" step="1" min="1" required></label>
+    <p class="full" style="margin:0;font-size:13px;color:var(--mut)">Margin assumes a full ladder of 40 MES per contract (1 + 3 + 9 + 27) and ES lots of one ES per contract. Use your broker's day-trading margins.</p>
+  </div>
+  <div class="btns"><button type="button" id="sCancel">Cancel</button><button class="pri" type="submit">Save plan</button></div>
+</form></dialog>
+
+<dialog id="dImp"><div class="dlg">
+  <h3>Import POSLEDGER.csv</h3>
+  <p class="h">Adds up netUsd by each position's close date. Days found here replace what is stored for those dates; other days are untouched.</p>
+  <input type="file" id="iFile" accept=".csv,text/csv" style="min-height:44px">
+  <p id="iSum" style="font-size:14px"></p>
+  <div class="btns"><button type="button" id="iCancel">Cancel</button><button class="pri" type="button" id="iGo" disabled>Import days</button></div>
+</div></dialog>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const DEF={start:'',bal:15000,cap:15000,max:10,mode:'time',tgt:21,buf:10,mm:50,em:500,esFrom:25000,el:4};
+const RUNGS=40; // full ladder per contract: 1 + 3 + 9 + 27 MES
+let S=null, D=new Map(), F=new Map(), feedAt=null, srv=false, db=null, importDays=null, allDays=null, loaded={s:false,d:false};
+const money=(v,sign)=>{const a=Math.abs(v),s=a.toLocaleString('en-US',{maximumFractionDigits:0});return (v<0?'-':sign&&v>0?'+':'')+'$'+s};
+const pad=n=>String(n).padStart(2,'0');
+const iso=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const parse=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const addD=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const monday=d=>addD(d,-((d.getDay()+6)%7));
+const short=d=>d.toLocaleDateString('en-US',{month:'short',day:'numeric'});
+const note=t=>{const n=$('note');n.textContent=t;n.style.display=t?'block':'none'};
+
+function baseFor(bal,prev){
+  const raw=Math.max(1,Math.min(S.max,Math.floor(bal/S.cap)));
+  if(prev==null) return raw;
+  if(raw>prev) return raw;
+  if(bal<prev*S.cap*(1-S.buf/100)) return raw;
+  return prev;
+}
+const esOn=bal=>S.esFrom>0&&bal>=S.esFrom;
+const margin=(base,bal)=>{const m=base*RUNGS*S.mm,e=esOn(bal)?S.el*base*S.em:0;return{m,e,t:m+e}};
+const perC=()=>S.mode==='time'?S.cap/Math.max(1,S.tgt):S.tgt;
+const getE=k=>D.has(k)?D.get(k):(F.has(k)?{date:k,pnl:F.get(k),feed:true}:null);
+const target=(base,bal)=>S.mode==='pct'?bal*S.tgt/100:perC()*base;
+
+function weeks(){
+  const start=parse(S.start), today=new Date(); today.setHours(0,0,0,0);
+  let last=monday(today);
+  for(const k of [...D.keys(),...F.keys()]){if(k<S.start)continue;const m=monday(parse(k));if(m>last)last=m}
+  const out=[];let bal=S.bal,base=null;
+  for(let w=monday(start);w<=last;w=addD(w,7)){
+    base=baseFor(bal,base);
+    const days=[];let tot=0,any=false;
+    for(let i=0;i<5;i++){const d=addD(w,i),k=iso(d),e=getE(k);const on=d>=start;days.push({k,on,v:e?e.pnl:null,ov:D.has(k)&&F.has(k)});if(e&&on){tot+=e.pnl;any=true}}
+    const tg=target(base,bal), sb=bal; bal+=tot;
+    out.push({w,days,tot,any,tg,base,startBal:sb,endBal:bal});
+  }
+  return out;
+}
+function simulate(bal,base,from,untilBase,limit){
+  const pts=[];let w=from;
+  for(let n=0;n<limit;n++){
+    base=baseFor(bal,base); pts.push({w,bal,base});
+    if(untilBase&&base>=untilBase) break;
+    bal+=target(base,bal); w=addD(w,7);
+  }
+  return pts;
+}
+
+function render(){
+  const ready=S&&S.start;
+  $('empty').hidden=!!ready; $('topArea').style.display=ready?'':'none';
+  document.querySelectorAll('.wk,#msBand').forEach(e=>e.style.display=ready?'':'none');
+  if(!ready){$('rows').innerHTML='';return}
+  const W=weeks(), cur=W[W.length-1], nowBal=cur.endBal;
+  const nowBase=baseFor(nowBal,cur.base);
+  const nextBase=Math.min(S.max,nowBase+1);
+  const plan=simulate(S.bal,null,monday(parse(S.start)),null,Math.max(W.length+60,520));
+  const planAt=b=>plan.find(p=>p.base>=b);
+  const proj=simulate(nowBal,cur.base,addD(cur.w,7),nextBase,520);
+  const projHit=proj.find(p=>p.base>=nextBase), planHit=planAt(nextBase);
+  const pw=plan[W.length-1], td=new Date(); td.setHours(0,0,0,0); let el=0; for(let i=0;i<5;i++){if(addD(cur.w,i)<=td)el++}
+  const planNow=pw?pw.bal+target(pw.base,pw.bal)*el/5:null;
+  let pace=nowBase>=S.max?'At the most contracts allowed':'The plan does not reach it within 10 years', paceCls='';
+  if(nowBase<S.max&&projHit&&planHit){const diff=Math.round((projHit.w-planHit.w)/6048e5);pace=diff===0?'On the plan’s date':diff>0?diff+' week'+(diff>1?'s':'')+' behind plan':(-diff)+' week'+(diff<-1?'s':'')+' ahead of plan';paceCls=diff>0?'dn':diff<0?'up':''}
+  const totalPnl=nowBal-S.bal, vsPlan=planNow==null?0:nowBal-planNow;
+  const K=[
+    ['Balance',money(nowBal),'Started at '+money(S.bal)+' on '+short(parse(S.start))],
+    ['Total result',money(totalPnl,true),(S.bal?(totalPnl/S.bal*100).toFixed(1):'0')+'% since start',totalPnl>=0?'up':'dn'],
+    ['Contracts now',String(nowBase),nowBase<S.max?'Next at '+money(nextBase*S.cap):'Maximum reached'],
+    ['Vs plan today',money(vsPlan,true),'Plan balance '+(planNow==null?'n/a':money(planNow)),vsPlan>=0?'up':'dn'],
+  ];
+  let kh=K.map(k=>`<div class="k"><div class="l">${k[0]}</div><div class="v num ${k[3]||''}">${k[1]}</div><div class="s">${k[2]}</div></div>`).join('');
+  if(nowBase<S.max) kh+=`<div class="k wide"><div class="l">Next increase to ${nextBase} contract${nextBase>1?'s':''}</div><div class="v num ${paceCls}">${projHit?'Week of '+short(projHit.w):'Not within 10 years'}</div><div class="s">${pace}${planHit&&projHit&&+planHit.w!==+projHit.w?' · plan date: week of '+short(planHit.w):''} · needs ${money(Math.max(0,nextBase*S.cap-nowBal))} more</div></div>`;
+  const mg=margin(nowBase,nowBal);
+  let esLine='';
+  if(S.esFrom>0&&!esOn(nowBal)){const ep=simulate(nowBal,cur.base,addD(cur.w,7),null,520).find(p=>p.bal>=S.esFrom);esLine=' \u00b7 ES hedge starts at '+money(S.esFrom)+(ep?', projected week of '+short(ep.w):'')+'; margin then about '+money(margin(ep?ep.base:nowBase,S.esFrom).t)}
+  else if(esOn(nowBal)) esLine=' \u00b7 ES hedge on: '+S.el+' lots of '+nowBase+' ES ('+money(mg.e)+'), worst case near '+money(5000*nowBase);
+  kh+=`<div class="k wide"><div class="l">Margin needed at a full ladder</div><div class="v num">${money(mg.t)}</div><div class="s">${nowBase*RUNGS} MES at ${money(S.mm)} = ${money(mg.m)}${esOn(nowBal)?' + ES '+money(mg.e):''}${esLine} \u00b7 ${Math.round(mg.t/nowBal*100)}% of the balance</div></div>`;
+  $('kpis').innerHTML=kh;
+  // this week
+  const tw=cur;$('wkTitle').textContent='Week of '+short(tw.w);
+  $('wkMeta').textContent=tw.base+' contract'+(tw.base>1?'s':'')+' this week · target '+money(tw.tg)+' · '+(tw.tot-tw.tg>=0?'ahead by ':'short by ')+money(Math.abs(tw.tot-tw.tg));
+  const nm=['Mon','Tue','Wed','Thu','Fri'];
+  $('wkDays').innerHTML=tw.days.map((d,i)=>`<div class="day"><label for="w${d.k}">${nm[i]} ${short(parse(d.k))}</label><input id="w${d.k}" data-k="${d.k}" class="${d.ov?'ov':''}" type="number" step="0.01" inputmode="decimal" placeholder="${d.on?'0':'before start'}" ${d.on?'':'disabled'} value="${d.v==null?'':d.v}"></div>`).join('')+`<div class="day tot"><div class="l" style="font-size:13px;color:var(--mut)">Week total</div><div class="num ${tw.tot>=0?'up':'dn'}">${money(tw.tot,true)}</div><div style="font-size:13px;color:var(--mut)">of ${money(tw.tg)} target</div></div>`;
+  // table
+  $('rows').innerHTML=W.slice().reverse().map((r,i)=>{
+    const vs=r.tot-r.tg, isCur=i===0, prevBase=W[W.length-1-i-1]?W[W.length-1-i-1].base:null;
+    const step=prevBase!=null&&r.base!==prevBase?`<span class="badge">${r.base>prevBase?'up':'down'}</span>`:'';
+    return `<tr class="${isCur?'cur':''}"><td>${short(r.w)}</td>${r.days.map(d=>`<td>${d.on?`<input data-k="${d.k}" class="${d.ov?'ov':''}" title="${d.ov?'Your entry, replacing the POSLEDGER total. Clear it to go back.':''}" type="number" step="0.01" inputmode="decimal" aria-label="${d.k}" value="${d.v==null?'':d.v}">`:''}</td>`).join('')}<td class="num ${r.tot>=0?'up':'dn'}">${r.any?money(r.tot,true):''}</td><td>${money(r.tg)}</td><td class="${vs>=0?'up':'dn'}">${r.any||isCur?money(vs,true):''}</td><td>${r.base}${step}${esOn(r.startBal)&&!(W[W.length-1-i-1]&&esOn(W[W.length-1-i-1].startBal))?'<span class="badge">ES on</span>':''}</td><td>${money(margin(r.base,r.startBal).t)}</td><td class="num">${money(r.endBal)}</td></tr>`}).join('');
+  // milestones
+  const reached=b=>{const r=W.find(x=>x.base>=b);return r?r.w:null};
+  let mh='';for(let b=1;b<=Math.min(S.max,nowBase+4);b++){
+    const th=b*S.cap, pd=b===1?monday(parse(S.start)):(planAt(b)||{}).w, rd=b===1?monday(parse(S.start)):reached(b), mg=margin(b,th);
+    const pr=b===nextBase&&projHit?projHit.w:null;
+    mh+=`<div class="m ${rd?'done':''} ${b===nowBase?'now':''}"><b>${b} contract${b>1?'s':''}</b>from ${money(Math.max(th,b===1?0:th))}<br>target ${money(S.mode==='pct'?th*S.tgt/100:perC()*b)}/week<br>margin ${money(mg.t)}${esOn(th)?' incl. ES':''}<br>plan: ${pd?'week of '+short(pd):'beyond 10 years'}<br>${rd?'reached week of '+short(rd):pr?'projected week of '+short(pr):''}</div>`}
+  $('ms').innerHTML=mh;
+  if(pub)document.querySelectorAll('input[data-k]').forEach(i=>{i.readOnly=true;i.tabIndex=-1});
+  drawChart(W,plan,proj);
+}
+
+let chartArgs=null;
+function drawChart(W,plan,proj){chartArgs=[W,plan,proj];draw()}
+function draw(){
+  const s=$('chart');if(!chartArgs||!s.clientWidth)return;
+  const [W,plan,proj]=chartArgs, w=s.clientWidth,h=s.clientHeight,narrow=w<520;
+  const t0=monday(parse(S.start)).getTime();
+  const act=[{t:t0,v:S.bal}].concat(W.map(r=>({t:addD(r.w,7).getTime(),v:r.endBal})));
+  const last=act[act.length-1].t;
+  const pr=proj.map(p=>({t:p.w.getTime(),v:p.bal}));
+  const tEnd=Math.max(last+8*6048e5,pr.length?pr[pr.length-1].t:0);
+  const pl=plan.map(p=>({t:p.w.getTime(),v:p.bal,b:p.base})).filter(p=>p.t<=tEnd);if(pl.length<2)pl.push({t:tEnd,v:pl.length?pl[0].v:S.bal,b:1});
+  const all=act.concat(pr,pl).map(p=>p.v), lo=Math.min(...all)*0.97, hi=Math.max(...all)*1.03;
+  const L=narrow?44:64,R=12,T=12,B=26, X=t=>L+(t-t0)/(tEnd-t0||1)*(w-L-R), Y=v=>T+(hi-v)/(hi-lo||1)*(h-T-B);
+  const path=a=>a.map((p,i)=>(i?'L':'M')+X(p.t).toFixed(1)+' '+Y(p.v).toFixed(1)).join('');
+  let g='';
+  for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4,y=Y(v);g+=`<line x1="${L}" x2="${w-R}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L-6}" y="${y+4}" text-anchor="end" font-size="11" fill="var(--mut)">${narrow?'$'+Math.round(v/1000)+'k':money(v)}</text>`}
+  let prevB=null;for(const p of pl){if(prevB!=null&&p.b>prevB){const x=X(p.t);g+=`<line x1="${x}" x2="${x}" y1="${T}" y2="${h-B}" stroke="var(--mut)" stroke-opacity=".35"/><text x="${x+4}" y="${T+12}" font-size="11" fill="var(--mut)">${p.b}</text>`}prevB=p.b}
+  const ticks=narrow?3:6;for(let i=0;i<=ticks;i++){const t=t0+(tEnd-t0)*i/ticks;g+=`<text x="${X(t)}" y="${h-6}" text-anchor="${i===0?'start':i===ticks?'end':'middle'}" font-size="11" fill="var(--mut)">${short(new Date(t))}</text>`}
+  g+=`<path d="${path(pl)}" fill="none" stroke="var(--mut)" stroke-width="1.5" stroke-dasharray="5 4"/>`;
+  if(pr.length)g+=`<path d="${path([act[act.length-1]].concat(pr))}" fill="none" stroke="var(--co2)" stroke-width="2" stroke-dasharray="1.5 4" stroke-linecap="round"/>`;
+  g+=`<path d="${path(act)}" fill="none" stroke="var(--co2)" stroke-width="2.5"/>`;
+  const e=act[act.length-1];g+=`<circle cx="${X(e.t)}" cy="${Y(e.v)}" r="4" fill="var(--co2)"/>`;
+  s.innerHTML=g;
+}
+const ro=new ResizeObserver(draw);ro.observe($('chart'));
+
+// local fallback (a copy opened from disk): keep entries in this browser
+const LK='sgt-v1';
+const lsSave=()=>{if(db)return;if(srv){srvSave();return}try{localStorage.setItem(LK,JSON.stringify({S,D:[...D.values()]}))}catch(e){}};
+const lsLoad=()=>{try{const o=JSON.parse(localStorage.getItem(LK)||'null');if(o){if(o.S)S=Object.assign({},DEF,o.S);D=new Map((o.D||[]).map(x=>[x.date,x]));return true}}catch(e){}return false};
+// live feed from tracker_data.js (written by tracker_sync.py next to this page)
+function feedNote(){
+  if(db)return;
+  if(feedAt)note('Live from POSLEDGER.csv, last synced '+feedAt+' ('+F.size+' days). Days you type replace that day\u2019s POSLEDGER total (shown underlined); clear one to go back. This page re-checks every minute.');
+  else note('Offline copy: entries are saved in this browser on this computer only. To update from POSLEDGER.csv automatically, run tracker_sync.py so tracker_data.js appears next to this page.');
+}
+function loadFeed(){
+  if(db)return;
+  const sc=document.createElement('script');sc.src='tracker_data.js?t='+Date.now();
+  sc.onload=()=>{sc.remove();const t=window.TRACKER_DATA;if(!t||!t.days)return;const n=new Map(Object.entries(t.days).filter(([k,v])=>/^\d{4}-\d\d-\d\d$/.test(k)&&typeof v==='number'));
+    const changed=JSON.stringify([...n])!==JSON.stringify([...F]);F=n;feedAt=String(t.updated||'');feedNote();if(changed)render()};
+  sc.onerror=()=>{sc.remove();feedNote()};
+  document.body.appendChild(sc);
+}
+// server mode: page served by tracker_server.py on the VPS (reached through Cloudflare Access)
+let srvBusy=Promise.resolve();
+function srvSave(){srvBusy=srvBusy.then(()=>fetch('api/state',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({S,O:[...D.values()]})}).then(r=>{if(!r.ok)note('Could not save to the VPS ('+r.status+').')}).catch(()=>note('Could not reach the VPS to save. Check the connection and try again.')))}
+async function srvPull(first){
+  const r=await fetch('api/data',{cache:'no-store'});if(!r.ok)throw new Error(r.status);
+  const t=await r.json();if(!t||typeof t.days!=='object')throw new Error('bad data');
+  const n=new Map(Object.entries(t.days).filter(([k,v])=>/^\d{4}-\d\d-\d\d$/.test(k)&&typeof v==='number'));
+  const st=t.state||{};
+  if(first||!document.querySelector('dialog[open]')&&!(document.activeElement&&document.activeElement.matches('input'))){
+    if(st.S)S=Object.assign({},DEF,st.S);
+    D=new Map((st.O||[]).filter(x=>x&&typeof x.pnl==='number').map(x=>[String(x.date),{date:String(x.date),pnl:x.pnl}]));
+  }
+  F=n;feedAt=t.updated?String(t.updated):'';
+  note('Live from the VPS: POSLEDGER.csv last changed '+(feedAt||'n/a')+' ('+F.size+' days). Plan and corrections are saved on the VPS. Refreshes every minute.');
+  render();
+}
+// published read-only view (GitHub Pages): data.json is pushed by tracker_push.py on the VPS
+let pub=false;
+async function pubPull(){
+  const r=await fetch('data.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error(r.status);
+  const t=await r.json();if(!t||typeof t.days!=='object')throw new Error('bad data');
+  const st=t.state||{};
+  S=st.S?Object.assign({},DEF,st.S):null;
+  D=new Map((st.O||[]).filter(x=>x&&typeof x.pnl==='number').map(x=>[String(x.date),{date:String(x.date),pnl:x.pnl}]));
+  F=new Map(Object.entries(t.days).filter(([k,v])=>/^\d{4}-\d\d-\d\d$/.test(k)&&typeof v==='number'));
+  note('Read-only view, published from the VPS'+(t.pushed?' at '+String(t.pushed):'')+' (POSLEDGER.csv last changed '+String(t.updated||'n/a')+'). Simulated test account. Checks for updates every minute.');
+  render();
+}
+function startPub(){
+  pub=true;
+  ['bImport','bSet'].forEach(id=>$(id).style.display='none');
+  pubPull().catch(()=>note('Could not load data.json yet.'));
+  setInterval(()=>pubPull().catch(()=>{}),60000);
+}
+// saving
+async function saveDay(k,raw){
+  if(pub)return;
+  const v=raw===''?null:Number(raw);
+  if(v!=null&&!isFinite(v))return;
+  if(v==null)D.delete(k);else D.set(k,{date:k,pnl:Math.round(v*100)/100});
+  render();
+  if(!db){lsSave();return}
+  try{ if(v==null) await db.doc('days/'+k).delete(); else await db.doc('days/'+k).set({date:k,pnl:Math.round(v*100)/100,updated:Date.now()}); }
+  catch(e){note('Could not save '+k+': '+(e&&e.message||e))}
+}
+document.addEventListener('change',e=>{const t=e.target;if(t.matches('input[data-k]'))saveDay(t.dataset.k,t.value.trim())});
+
+// settings
+function openSet(){const s=S||Object.assign({},DEF,{start:iso(new Date())});$('sStart').value=s.start;$('sBal').value=s.bal;$('sCap').value=s.cap;$('sMax').value=s.max;$('sMode').value=s.mode;$('sTgt').value=s.tgt;$('sBuf').value=s.buf;$('sMm').value=s.mm;$('sEm').value=s.em;$('sEs').value=s.esFrom;$('sEl').value=s.el;lab();$('dSet').showModal()}
+const lab=()=>{const m=$('sMode').value;$('lTgt').firstChild.textContent=m==='pct'?'Target (% of balance per week)':m==='time'?'Weeks to go from 1 to 2 contracts':'Target ($ per contract per week)';hint()};
+const hint=()=>{const m=$('sMode').value,cap=+$('sCap').value,t=+$('sTgt').value,h=$('tHint');if(!h)return;
+  if(m==='pct'){h.textContent='';return}
+  const pc=m==='time'?cap/Math.max(1,t):t; if(!pc||!cap){h.textContent='';return}
+  let w=0,out=[];for(let b=1;b<=5;b++){out.push(b+' contract'+(b>1?'s':'')+': $'+Math.round(pc*b).toLocaleString('en-US')+'/week'+(b>1?' (reached about week '+Math.round(w)+')':''));w+=cap/(pc*b)}
+  h.textContent='Weekly target = $'+Math.round(pc).toLocaleString('en-US')+' per contract, so each level comes sooner. '+out.join(' \u00b7 ')};
+['sCap','sTgt'].forEach(id=>$(id).addEventListener('input',hint));
+$('sMode').addEventListener('change',lab);
+$('bSet').addEventListener('click',openSet);
+$('sCancel').addEventListener('click',()=>$('dSet').close());
+$('fSet').addEventListener('submit',async e=>{e.preventDefault();
+  S={start:$('sStart').value,bal:+$('sBal').value,cap:+$('sCap').value,max:Math.max(1,+$('sMax').value|0),mode:$('sMode').value,tgt:+$('sTgt').value,buf:+$('sBuf').value,mm:+$('sMm').value,em:+$('sEm').value,esFrom:+$('sEs').value,el:Math.max(1,+$('sEl').value|0)};
+  $('dSet').close();render();lsSave();
+  if(db){try{await db.doc('config/settings').set(Object.assign({updated:Date.now()},S))}catch(err){note('Could not save the plan: '+(err&&err.message||err))}}
+});
+
+// import
+$('bImport').addEventListener('click',()=>{importDays=null;$('iFile').value='';$('iSum').textContent='';$('iGo').disabled=true;$('dImp').showModal()});
+$('iCancel').addEventListener('click',()=>$('dImp').close());
+$('iFile').addEventListener('change',async()=>{
+  const f=$('iFile').files[0];if(!f)return;
+  const lines=(await f.text()).split(/\r?\n/).filter(Boolean), hd=lines[0].split(',');
+  const ci=hd.indexOf('close'),ni=hd.indexOf('netUsd');
+  if(ci<0||ni<0){$('iSum').textContent='This file has no close and netUsd columns, so it is not a POSLEDGER.csv.';return}
+  const all=new Map();
+  for(const l of lines.slice(1)){const c=l.split(','),k=(c[ci]||'').slice(0,10),v=parseFloat(c[ni]);if(!/^\d{4}-\d\d-\d\d$/.test(k)||!isFinite(v))continue;const dw=parse(k).getDay();if(dw===0||dw===6)continue;all.set(k,(all.get(k)||0)+v)}
+  allDays=all;pickImport();
+});
+$('iGo').addEventListener('click',async()=>{
+  if(!importDays)return;$('dImp').close();
+  for(const[k,v]of importDays)D.set(k,{date:k,pnl:Math.round(v*100)/100});render();lsSave();
+  if(db){let n=0;for(const[k,v]of importDays){try{await db.doc('days/'+k).set({date:k,pnl:Math.round(v*100)/100,updated:Date.now()});n++}catch(e){note('Import stopped at '+k+': '+(e&&e.message||e));break}}if(n)note('Imported '+n+' days.')}
+});
+
+function pickImport(){
+  const from=S&&S.start?S.start:'', m=new Map([...allDays].filter(([k])=>!from||k>=from));
+  importDays=m;const ks=[...allDays.keys()].sort(),tot=[...m.values()].reduce((a,b)=>a+b,0),mk=[...m.keys()].sort();
+  const sum=$('iSum');sum.textContent='';
+  if(!allDays.size){sum.textContent='No trading days found in this file.';$('iGo').disabled=true;return}
+  sum.append(m.size?`${m.size} trading days from ${mk[0]} to ${mk[mk.length-1]}, total ${money(tot,true)}.`:`The file's days run from ${ks[0]} to ${ks[ks.length-1]}, all before your start date (${from}).`);
+  if(from&&ks[0]<from){const b=document.createElement('button');b.type='button';b.textContent='Start the plan on '+ks[0]+' instead';b.style.marginTop='10px';b.style.display='block';
+    b.onclick=async()=>{S.start=ks[0];render();lsSave();if(db){try{await db.doc('config/settings').set(Object.assign({updated:Date.now()},S))}catch(e){}}pickImport()};
+    sum.append(document.createElement('br'),m.size?` ${allDays.size-m.size} earlier days are skipped.`:'',b)}
+  $('iGo').disabled=!m.size;
+}
+// copy
+$('bCopy').addEventListener('click',async()=>{
+  if(!S||!S.start)return;
+  const rows=[['week_of','mon','tue','wed','thu','fri','week_total','target','vs_target','contracts','margin','end_balance']];
+  for(const r of weeks())rows.push([iso(r.w)].concat(r.days.map(d=>d.v==null?'':d.v),[r.tot.toFixed(2),r.tg.toFixed(2),(r.tot-r.tg).toFixed(2),r.base,margin(r.base,r.startBal).t.toFixed(0),r.endBal.toFixed(2)]));
+  try{await navigator.clipboard.writeText(rows.map(r=>r.join(',')).join('\n'));note('Copied '+(rows.length-1)+' weeks as CSV.')}catch(e){note('Copy was blocked by the browser.')}
+});
+
+// storage
+render();
+const timer=setTimeout(()=>{if(!loaded.s||!loaded.d)note('Still loading your saved record… entries made now are kept on this page.')},10000);
+(window.claude&&window.claude.use?window.claude.use('db'):Promise.resolve(null)).then(x=>{
+  db=x;
+  if(!db){clearTimeout(timer);startLocal();return}
+  db.doc('config/settings').onSnapshot(s=>{loaded.s=true;if(s.exists){const d=s.data();S=Object.assign({},DEF,d)}if(loaded.d)clearTimeout(timer);render()},e=>note('Could not load the plan: '+(e&&e.message||e)));
+  db.collection('days').onSnapshot(q=>{loaded.d=true;D=new Map();q.docs.forEach(d=>{const v=d.data();if(v&&typeof v.pnl==='number')D.set(String(v.date||d.id),{date:v.date,pnl:v.pnl})});if(loaded.s)clearTimeout(timer);render()},e=>note('Could not load the days: '+(e&&e.message||e)));
+}).catch(()=>{db=null;clearTimeout(timer);startLocal()});
+function startLocal(){
+  if(/\.github\.io$/.test(location.hostname)){startPub();return}
+  if(location.protocol.startsWith('http')){
+    srvPull(true).then(()=>{srv=true;setInterval(()=>srvPull(false).catch(()=>note('Lost contact with the VPS; showing the last data. Retrying every minute.')),60000)})
+      .catch(()=>{lsLoad();render();feedNote();loadFeed();setInterval(loadFeed,60000)});
+  } else {lsLoad();render();feedNote();loadFeed();setInterval(loadFeed,60000)}
+}
+}
+</script>
+</body>
+</html>
